@@ -1,0 +1,532 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Lighthouses">
+<meta name="theme-color" content="#0e2a3d">
+<title>Maine Lighthouses</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+  integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
+<style>
+  :root {
+    --bg: #f5f1e8;
+    --card: #ffffff;
+    --ink: #0e2a3d;
+    --ink-dim: #4a6072;
+    --line: #d9d2c0;
+    --accent: #b8431f;
+    --accent-soft: #f0d8cc;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; background: var(--bg); color: var(--ink);
+    font-family: -apple-system, BlinkMacSystemFont, 'Helvetica Neue', sans-serif;
+    -webkit-font-smoothing: antialiased; overscroll-behavior-y: none; }
+  body { padding-top: env(safe-area-inset-top); padding-bottom: env(safe-area-inset-bottom); }
+  header {
+    padding: 14px 18px 10px;
+    border-bottom: 1px solid var(--line);
+    background: var(--bg);
+    display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  }
+  h1 {
+    margin: 0; font-family: 'Georgia', serif; font-weight: 600;
+    font-size: 22px; letter-spacing: 0.2px;
+  }
+  h1 .em { color: var(--accent); }
+  .sub { font-size: 12px; color: var(--ink-dim); margin-top: 2px; }
+  #gps-btn {
+    appearance: none; border: 1px solid var(--ink); background: transparent;
+    color: var(--ink); padding: 8px 12px; border-radius: 20px;
+    font-size: 13px; font-weight: 500; cursor: pointer; white-space: nowrap;
+  }
+  #gps-btn.on { background: var(--ink); color: #fff; border-color: var(--ink); }
+  #gps-btn.err { border-color: var(--accent); color: var(--accent); }
+
+  main { display: flex; flex-direction: column; }
+  #map {
+    height: 42vh; min-height: 280px;
+    width: 100%; background: #cfd8dc;
+  }
+  .list-wrap { padding: 8px 0 24px; }
+  .list-head {
+    padding: 12px 18px 8px;
+    font-size: 12px; color: var(--ink-dim); text-transform: uppercase;
+    letter-spacing: 0.08em;
+    display: flex; justify-content: space-between; align-items: baseline;
+  }
+  #sort-mode { font-style: italic; }
+
+  .lh-row {
+    display: flex; align-items: center; gap: 12px;
+    padding: 10px 18px;
+    background: transparent;
+    border: none; width: 100%;
+    text-align: left; cursor: pointer;
+    border-bottom: 1px solid var(--line);
+    color: var(--ink); font: inherit;
+  }
+  .lh-row:active { background: #efe8d6; }
+  .lh-row .thumb {
+    width: 56px; height: 56px; border-radius: 8px;
+    background: var(--accent-soft);
+    display: flex; align-items: center; justify-content: center;
+    font-size: 26px; flex-shrink: 0; overflow: hidden;
+  }
+  .lh-row .thumb img { width: 100%; height: 100%; object-fit: cover; }
+  .lh-row .name { font-size: 15px; font-weight: 500; }
+  .lh-row .meta { font-size: 12px; color: var(--ink-dim); margin-top: 2px; }
+  .lh-row .meta .sep { opacity: 0.4; margin: 0 5px; }
+
+  /* Map markers */
+  .lh-marker {
+    width: 14px; height: 14px; border-radius: 50%;
+    background: var(--accent); border: 2px solid #fff;
+    box-shadow: 0 1px 3px rgba(0,0,0,0.3);
+  }
+  .lh-marker.active { background: var(--ink); transform: scale(1.3); }
+  .me-marker {
+    width: 16px; height: 16px; border-radius: 50%;
+    background: #1976d2; border: 3px solid #fff;
+    box-shadow: 0 0 0 4px rgba(25,118,210,0.25);
+    animation: pulse 1.8s infinite;
+  }
+  @keyframes pulse {
+    0%, 100% { box-shadow: 0 0 0 4px rgba(25,118,210,0.25); }
+    50% { box-shadow: 0 0 0 10px rgba(25,118,210,0.05); }
+  }
+
+  /* Modal */
+  .modal {
+    position: fixed; inset: 0;
+    background: rgba(14,42,61,0.55);
+    display: none; align-items: flex-end; justify-content: center;
+    z-index: 1000;
+  }
+  .modal.open { display: flex; }
+  .modal-card {
+    background: var(--card); width: 100%; max-width: 600px;
+    border-radius: 18px 18px 0 0; padding: 18px 18px calc(24px + env(safe-area-inset-bottom));
+    max-height: 85vh; overflow-y: auto;
+    box-shadow: 0 -8px 30px rgba(0,0,0,0.2);
+  }
+  @media (min-width: 700px) {
+    .modal { align-items: center; }
+    .modal-card { border-radius: 18px; max-height: 80vh; }
+  }
+  .modal-grip {
+    width: 40px; height: 4px; background: var(--line); border-radius: 2px;
+    margin: 0 auto 14px;
+  }
+  .modal h2 {
+    margin: 0 0 4px; font-family: 'Georgia', serif;
+    font-size: 22px; font-weight: 600;
+  }
+  .modal .modal-meta { font-size: 13px; color: var(--ink-dim); margin-bottom: 14px; }
+  .modal .modal-photo {
+    width: 100%; aspect-ratio: 4/3;
+    background: var(--accent-soft);
+    border-radius: 12px; overflow: hidden;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 64px; margin-bottom: 14px;
+  }
+  .modal .modal-photo img { width: 100%; height: 100%; object-fit: cover; }
+  .modal .modal-extract {
+    font-size: 15px; line-height: 1.5; color: var(--ink);
+  }
+  .modal .modal-extract.empty { color: var(--ink-dim); font-style: italic; }
+  .modal .modal-actions {
+    margin-top: 16px;
+    display: flex; gap: 10px; flex-wrap: wrap;
+  }
+  .modal .modal-actions a, .modal .modal-actions button {
+    appearance: none; border: 1px solid var(--ink); background: transparent;
+    color: var(--ink); padding: 9px 14px; border-radius: 20px;
+    font-size: 13px; font-weight: 500; text-decoration: none; cursor: pointer;
+    font-family: inherit;
+  }
+  .modal .modal-actions .primary { background: var(--ink); color: #fff; }
+
+  .empty-state {
+    padding: 32px 18px; text-align: center; color: var(--ink-dim); font-size: 14px;
+  }
+
+  /* Desktop layout */
+  @media (min-width: 900px) {
+    main { flex-direction: row; height: calc(100vh - 60px); }
+    #map { height: 100%; flex: 1; }
+    .list-wrap { flex: 0 0 380px; overflow-y: auto; padding: 0 0 24px; border-left: 1px solid var(--line); }
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <div>
+    <h1>Maine <span class="em">Lighthouses</span></h1>
+    <div class="sub" id="sub">60 along the coast · tap any to learn more</div>
+  </div>
+  <button id="gps-btn" type="button">📍 Find near me</button>
+</header>
+
+<main>
+  <div id="map"></div>
+  <div class="list-wrap">
+    <div class="list-head">
+      <span id="list-count">60 lighthouses</span>
+      <span id="sort-mode">alphabetical</span>
+    </div>
+    <div id="list"></div>
+  </div>
+</main>
+
+<div class="modal" id="modal" role="dialog" aria-modal="true" aria-labelledby="m-title">
+  <div class="modal-card" onclick="event.stopPropagation()">
+    <div class="modal-grip"></div>
+    <h2 id="m-title">—</h2>
+    <div class="modal-meta" id="m-meta"></div>
+    <div class="modal-photo" id="m-photo">🗼</div>
+    <div class="modal-extract" id="m-extract"></div>
+    <div class="modal-actions">
+      <a id="m-wiki" href="#" target="_blank" rel="noopener" class="primary">Read on Wikipedia →</a>
+      <a id="m-map" href="#" target="_blank" rel="noopener">Open in Maps</a>
+      <button id="m-close" type="button">Close</button>
+    </div>
+  </div>
+</div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
+  integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+<script>
+// ---------- Data ----------
+const LIGHTHOUSES = [
+  {"n":"Whaleback Lighthouse","lat":43.0588,"lon":-70.6963,"w":"Whaleback Light"},
+  {"n":"Boon Island Light","lat":43.1215,"lon":-70.4764,"w":"Boon Island Light"},
+  {"n":"Cape Neddick \"Nubble\" Lighthouse","lat":43.1652,"lon":-70.5911,"w":"Cape Neddick Light"},
+  {"n":"Lobster Point Lighthouse","lat":43.2437,"lon":-70.59,"w":null},
+  {"n":"Goat Island Light Station","lat":43.3578,"lon":-70.4251,"w":"Goat Island Light"},
+  {"n":"Cape Elizabeth Light","lat":43.5661,"lon":-70.2001,"w":"Cape Elizabeth Light"},
+  {"n":"Portland Head Light","lat":43.6231,"lon":-70.2079,"w":"Portland Head Light"},
+  {"n":"Ram Island Ledge Light","lat":43.6315,"lon":-70.1874,"w":"Ram Island Ledge Light"},
+  {"n":"Spring Point Ledge Lighthouse","lat":43.6521,"lon":-70.2239,"w":"Spring Point Ledge Light"},
+  {"n":"Bug Light","lat":43.6556,"lon":-70.2348,"w":"Portland Breakwater Light"},
+  {"n":"Halfway Rock Light Station","lat":43.6558,"lon":-70.0368,"w":"Halfway Rock Light"},
+  {"n":"Seguin Light","lat":43.7076,"lon":-69.7581,"w":"Seguin Island Light"},
+  {"n":"Pond Island Light","lat":43.74,"lon":-69.7703,"w":"Pond Island Light"},
+  {"n":"Monhegan Island Light","lat":43.7648,"lon":-69.3158,"w":"Monhegan Island Light"},
+  {"n":"The Cuckolds Light","lat":43.7797,"lon":-69.65,"w":"The Cuckolds Light"},
+  {"n":"Matinicus Rock Light Station","lat":43.7835,"lon":-68.855,"w":"Matinicus Rock Light"},
+  {"n":"Perkins Island Light Station","lat":43.7868,"lon":-69.7853,"w":"Perkins Island Light"},
+  {"n":"Ram Island Light","lat":43.8039,"lon":-69.5993,"w":"Ram Island Light"},
+  {"n":"Squirrel Point Lighthouse","lat":43.8165,"lon":-69.8024,"w":"Squirrel Point Light"},
+  {"n":"Hendricks Head Light","lat":43.8226,"lon":-69.6897,"w":"Hendricks Head Light"},
+  {"n":"Burnt Island Light","lat":43.8251,"lon":-69.6402,"w":"Burnt Island Light"},
+  {"n":"Pemaquid Point Light","lat":43.837,"lon":-69.506,"w":"Pemaquid Point Light"},
+  {"n":"Doubling Point Light","lat":43.8825,"lon":-69.8068,"w":"Doubling Point Light"},
+  {"n":"Doubling Point Front Range Light","lat":43.8829,"lon":-69.7956,"w":"Doubling Point Range Lights"},
+  {"n":"Doubling Point Rear Range Light","lat":43.8848,"lon":-69.7957,"w":"Doubling Point Range Lights"},
+  {"n":"Franklin Island Light","lat":43.8922,"lon":-69.3748,"w":"Franklin Island Light"},
+  {"n":"Marshall Point Light","lat":43.9174,"lon":-69.2612,"w":"Marshall Point Light"},
+  {"n":"Tenants Harbor Lighthouse","lat":43.961,"lon":-69.1856,"w":"Tenants Harbor Light"},
+  {"n":"Two Bush Island Light","lat":43.9642,"lon":-69.0739,"w":"Two Bush Island Light"},
+  {"n":"Mount Desert Rock Light","lat":43.9686,"lon":-68.1283,"w":"Mount Desert Light"},
+  {"n":"Whitehead Light","lat":43.9787,"lon":-69.1243,"w":"Whitehead Light"},
+  {"n":"Saddleback Ledge Light","lat":44.0144,"lon":-68.7264,"w":"Saddleback Ledge Light"},
+  {"n":"Heron Neck Lighthouse","lat":44.0253,"lon":-68.8619,"w":"Heron Neck Light"},
+  {"n":"Isle au Haut Light","lat":44.0648,"lon":-68.6514,"w":"Isle au Haut Light"},
+  {"n":"Owls Head Light","lat":44.0922,"lon":-69.0441,"w":"Owls Head Light"},
+  {"n":"Rockland Breakwater Lighthouse","lat":44.1041,"lon":-69.0775,"w":"Rockland Breakwater Light"},
+  {"n":"Browns Head Light","lat":44.1118,"lon":-68.9095,"w":"Browns Head Light"},
+  {"n":"Deer Island Thorofare Light Station","lat":44.1344,"lon":-68.7033,"w":"Deer Isle Thorofare Light"},
+  {"n":"Burnt Coat Harbor Lighthouse","lat":44.1345,"lon":-68.4476,"w":"Burnt Coat Harbor Light"},
+  {"n":"Goose Rocks Lighthouse","lat":44.1354,"lon":-68.8306,"w":"Goose Rocks Light"},
+  {"n":"Great Duck Island Light Station","lat":44.1422,"lon":-68.2459,"w":"Great Duck Island Light"},
+  {"n":"Indian Island Lighthouse","lat":44.1654,"lon":-69.061,"w":"Indian Island Light (Maine)"},
+  {"n":"Curtis Island Lighthouse","lat":44.2014,"lon":-69.0489,"w":"Curtis Island Light"},
+  {"n":"Eagle Island Light","lat":44.2177,"lon":-68.7678,"w":"Eagle Island Light"},
+  {"n":"Bass Harbor Head Light","lat":44.222,"lon":-68.3372,"w":"Bass Harbor Head Light"},
+  {"n":"Baker Island Light","lat":44.2412,"lon":-68.199,"w":"Baker Island Light"},
+  {"n":"Blue Hill Bay Light","lat":44.2488,"lon":-68.4978,"w":"Blue Hill Bay Light"},
+  {"n":"Grindel Point Light","lat":44.2815,"lon":-68.943,"w":"Grindel Point Light"},
+  {"n":"Bear Island Light Station","lat":44.2834,"lon":-68.2699,"w":"Bear Island Light"},
+  {"n":"Ladies Delight Light","lat":44.3044,"lon":-69.8966,"w":"Ladies Delight Light"},
+  {"n":"Pumpkin Island Light","lat":44.3092,"lon":-68.7429,"w":"Pumpkin Island Light"},
+  {"n":"Egg Rock Light Station","lat":44.3542,"lon":-68.1381,"w":"Egg Rock Light"},
+  {"n":"Petit Manan Light","lat":44.3676,"lon":-67.8644,"w":"Petit Manan Light"},
+  {"n":"Dyce Head Light","lat":44.3827,"lon":-68.819,"w":"Dyce Head Light"},
+  {"n":"Prospect Harbor Point Light","lat":44.4032,"lon":-68.0128,"w":"Prospect Harbor Point Light"},
+  {"n":"Nash Island Light","lat":44.4643,"lon":-67.7473,"w":"Nash Island Light"},
+  {"n":"Fort Point Light","lat":44.4672,"lon":-68.8117,"w":"Fort Point Light (Maine)"},
+  {"n":"Libby Island Light","lat":44.5682,"lon":-67.3673,"w":"Libby Island Light"},
+  {"n":"Little River Light","lat":44.6509,"lon":-67.1923,"w":"Little River Light"},
+  {"n":"Lubec Channel Light","lat":44.842,"lon":-66.9767,"w":"Lubec Channel Light"},
+  {"n":"West Quoddy Head Light","lat":44.8146,"lon":-66.9509,"w":"West Quoddy Head Light"},
+];
+
+// ---------- Geo helpers ----------
+function haversineMi(lat1, lon1, lat2, lon2) {
+  const R = 3958.8; // miles
+  const rad = Math.PI / 180;
+  const dLat = (lat2 - lat1) * rad;
+  const dLon = (lon2 - lon1) * rad;
+  const a = Math.sin(dLat / 2) ** 2 +
+    Math.cos(lat1 * rad) * Math.cos(lat2 * rad) * Math.sin(dLon / 2) ** 2;
+  return 2 * R * Math.asin(Math.sqrt(a));
+}
+function bearingDeg(lat1, lon1, lat2, lon2) {
+  const rad = Math.PI / 180;
+  const dLon = (lon2 - lon1) * rad;
+  const y = Math.sin(dLon) * Math.cos(lat2 * rad);
+  const x = Math.cos(lat1 * rad) * Math.sin(lat2 * rad) -
+            Math.sin(lat1 * rad) * Math.cos(lat2 * rad) * Math.cos(dLon);
+  return (Math.atan2(y, x) * 180 / Math.PI + 360) % 360;
+}
+function cardinal(deg) {
+  const dirs = ['N','NE','E','SE','S','SW','W','NW'];
+  return dirs[Math.round(deg / 45) % 8];
+}
+function fmtMiles(mi) {
+  if (mi < 0.1) return 'right here';
+  if (mi < 1) return `${(mi * 10 | 0) / 10} mi`;
+  if (mi < 10) return `${mi.toFixed(1)} mi`;
+  return `${Math.round(mi)} mi`;
+}
+
+// ---------- State ----------
+let MY_POS = null;          // {lat, lon}
+let WATCH_ID = null;
+let map, meMarker;
+const markers = {};         // name -> Leaflet marker
+const photoCache = {};      // name -> {photo, extract} | null
+
+// ---------- Wikipedia summary fetch ----------
+async function getWikiSummary(lh) {
+  if (photoCache[lh.n] !== undefined) return photoCache[lh.n];
+  const candidates = [];
+  if (lh.w) candidates.push(lh.w);
+  if (lh.n !== lh.w) candidates.push(lh.n);
+  for (const term of candidates) {
+    try {
+      const r = await fetch(`https://en.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(term.replace(/ /g, '_'))}`);
+      if (!r.ok) continue;
+      const j = await r.json();
+      if (j.type === 'disambiguation') continue;
+      const result = {
+        photo: j.thumbnail?.source || j.originalimage?.source || null,
+        extract: j.extract || null,
+        url: j.content_urls?.desktop?.page || null,
+      };
+      photoCache[lh.n] = result;
+      return result;
+    } catch {}
+  }
+  photoCache[lh.n] = { photo: null, extract: null, url: null };
+  return photoCache[lh.n];
+}
+
+// ---------- Map ----------
+function initMap() {
+  // Maine center-ish, slightly south to bias toward populated coast
+  map = L.map('map', { zoomControl: true, attributionControl: true })
+    .setView([44.0, -69.0], 7);
+  L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+    maxZoom: 18,
+    attribution: '© OpenStreetMap'
+  }).addTo(map);
+
+  for (const lh of LIGHTHOUSES) {
+    const icon = L.divIcon({
+      className: '',
+      html: '<div class="lh-marker"></div>',
+      iconSize: [14, 14],
+      iconAnchor: [7, 7],
+    });
+    const m = L.marker([lh.lat, lh.lon], { icon, title: lh.n })
+      .addTo(map)
+      .on('click', () => openModal(lh));
+    markers[lh.n] = m;
+  }
+}
+
+function flyToLighthouse(lh) {
+  map.flyTo([lh.lat, lh.lon], Math.max(map.getZoom(), 12), { duration: 0.6 });
+}
+
+// ---------- List ----------
+function renderList() {
+  const list = document.getElementById('list');
+  const sortMode = document.getElementById('sort-mode');
+  const countEl = document.getElementById('list-count');
+
+  let items;
+  if (MY_POS) {
+    items = LIGHTHOUSES.map(lh => {
+      const mi = haversineMi(MY_POS.lat, MY_POS.lon, lh.lat, lh.lon);
+      const dir = cardinal(bearingDeg(MY_POS.lat, MY_POS.lon, lh.lat, lh.lon));
+      return { ...lh, mi, dir };
+    }).sort((a, b) => a.mi - b.mi);
+    sortMode.textContent = 'nearest first';
+  } else {
+    items = LIGHTHOUSES.slice().sort((a, b) => a.n.localeCompare(b.n))
+      .map(lh => ({ ...lh, mi: null, dir: null }));
+    sortMode.textContent = 'alphabetical';
+  }
+  countEl.textContent = `${items.length} lighthouses`;
+
+  list.innerHTML = '';
+  for (const lh of items) {
+    const row = document.createElement('button');
+    row.className = 'lh-row';
+    row.type = 'button';
+    const meta = lh.mi != null
+      ? `<span>${fmtMiles(lh.mi)}</span><span class="sep">·</span><span>${lh.dir}</span>`
+      : `<span>${lh.lat.toFixed(3)}, ${lh.lon.toFixed(3)}</span>`;
+    row.innerHTML = `
+      <div class="thumb" data-name="${lh.n.replace(/"/g, '&quot;')}">🗼</div>
+      <div>
+        <div class="name">${lh.n}</div>
+        <div class="meta">${meta}</div>
+      </div>
+    `;
+    row.addEventListener('click', () => {
+      openModal(lh);
+      flyToLighthouse(lh);
+    });
+    list.appendChild(row);
+  }
+
+  // Lazy-load thumbnails
+  for (const lh of items) {
+    getWikiSummary(lh).then(s => {
+      if (!s.photo) return;
+      const thumb = list.querySelector(`.thumb[data-name="${CSS.escape(lh.n)}"]`);
+      if (thumb) thumb.innerHTML = `<img src="${s.photo}" alt="" loading="lazy">`;
+    });
+  }
+}
+
+// ---------- Modal ----------
+function openModal(lh) {
+  const m = document.getElementById('modal');
+  document.getElementById('m-title').textContent = lh.n;
+
+  const metaEl = document.getElementById('m-meta');
+  if (MY_POS) {
+    const mi = haversineMi(MY_POS.lat, MY_POS.lon, lh.lat, lh.lon);
+    const dir = cardinal(bearingDeg(MY_POS.lat, MY_POS.lon, lh.lat, lh.lon));
+    metaEl.textContent = `${fmtMiles(mi)} ${dir} of you`;
+  } else {
+    metaEl.textContent = `${lh.lat.toFixed(4)}, ${lh.lon.toFixed(4)}`;
+  }
+
+  const photoEl = document.getElementById('m-photo');
+  const extractEl = document.getElementById('m-extract');
+  const wikiLink = document.getElementById('m-wiki');
+  const mapLink = document.getElementById('m-map');
+  photoEl.innerHTML = '🗼';
+  extractEl.textContent = 'Looking up details…';
+  extractEl.classList.remove('empty');
+
+  const wikiTerm = encodeURIComponent((lh.w || lh.n).replace(/ /g, '_'));
+  wikiLink.href = `https://en.wikipedia.org/wiki/${wikiTerm}`;
+  // Apple Maps deep link; Android falls back to geo: via the same URL fine via fallback
+  mapLink.href = `https://maps.apple.com/?ll=${lh.lat},${lh.lon}&q=${encodeURIComponent(lh.n)}`;
+
+  m.classList.add('open');
+  document.body.style.overflow = 'hidden';
+
+  // Highlight marker on map
+  for (const name in markers) {
+    const el = markers[name].getElement()?.firstElementChild;
+    if (el) el.classList.toggle('active', name === lh.n);
+  }
+
+  getWikiSummary(lh).then(s => {
+    if (s.photo) {
+      photoEl.innerHTML = `<img src="${s.photo}" alt="${lh.n}">`;
+    }
+    if (s.extract) {
+      extractEl.textContent = s.extract;
+    } else {
+      extractEl.textContent = 'No Wikipedia entry found — tap below to search.';
+      extractEl.classList.add('empty');
+    }
+    if (s.url) wikiLink.href = s.url;
+  });
+}
+
+function closeModal() {
+  document.getElementById('modal').classList.remove('open');
+  document.body.style.overflow = '';
+  for (const name in markers) {
+    const el = markers[name].getElement()?.firstElementChild;
+    if (el) el.classList.remove('active');
+  }
+}
+
+// ---------- GPS ----------
+function toggleGPS() {
+  const btn = document.getElementById('gps-btn');
+  if (WATCH_ID != null) {
+    navigator.geolocation.clearWatch(WATCH_ID);
+    WATCH_ID = null;
+    MY_POS = null;
+    if (meMarker) { map.removeLayer(meMarker); meMarker = null; }
+    btn.classList.remove('on');
+    btn.textContent = '📍 Find near me';
+    renderList();
+    return;
+  }
+  if (!navigator.geolocation) {
+    btn.classList.add('err');
+    btn.textContent = 'GPS not available';
+    return;
+  }
+  btn.textContent = '📍 Locating…';
+  WATCH_ID = navigator.geolocation.watchPosition(
+    pos => {
+      MY_POS = { lat: pos.coords.latitude, lon: pos.coords.longitude };
+      btn.classList.add('on');
+      btn.classList.remove('err');
+      btn.textContent = '📍 Tracking — tap to stop';
+      if (!meMarker) {
+        const icon = L.divIcon({
+          className: '',
+          html: '<div class="me-marker"></div>',
+          iconSize: [16, 16],
+          iconAnchor: [8, 8],
+        });
+        meMarker = L.marker([MY_POS.lat, MY_POS.lon], { icon, zIndexOffset: 1000 }).addTo(map);
+        map.flyTo([MY_POS.lat, MY_POS.lon], 10, { duration: 0.8 });
+      } else {
+        meMarker.setLatLng([MY_POS.lat, MY_POS.lon]);
+      }
+      renderList();
+    },
+    err => {
+      btn.classList.add('err');
+      btn.classList.remove('on');
+      btn.textContent = err.code === 1 ? 'GPS permission denied' : 'GPS unavailable';
+      WATCH_ID = null;
+    },
+    { enableHighAccuracy: true, maximumAge: 30000, timeout: 15000 }
+  );
+}
+
+// ---------- Wire up ----------
+document.getElementById('gps-btn').addEventListener('click', toggleGPS);
+document.getElementById('m-close').addEventListener('click', closeModal);
+document.getElementById('modal').addEventListener('click', e => {
+  if (e.target.id === 'modal') closeModal();
+});
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape') closeModal();
+});
+
+initMap();
+renderList();
+</script>
+</body>
+</html>
